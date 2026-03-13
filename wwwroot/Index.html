@@ -1,0 +1,143 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Laboration 8</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <style>
+        html, body, #map {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+    <div id="map" style=" position: relative;" />
+
+    <script>
+        var osmUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+        var satUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+        var carUrl = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+        var osmAttr = 'Map data © <a href = "https://openstreetmap.org/copyright" > OpenStreetMap</a > contributors';
+        var satAttr = 'Arcgis';
+        var carAttr = 'Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://carto.com/attributions">CARTO</a>';
+        var osmOSM = L.tileLayer(osmUrl, { attribution: osmAttr, maxZoom: 22 });
+        var satOSM = L.tileLayer(satUrl, { attribution: satAttr, maxZoom: 22 });
+        var carOSM = L.tileLayer(carUrl, { attribution: carAttr, maxZoom: 22 });
+
+        var map = L.map('map', {
+            center: [65.61466193535043, 22.09996445379914],
+            zoom: 12,
+            maxZoom: 20,
+            layers: [osmOSM]
+        });
+
+
+        var vag = L.tileLayer.wms("http://localhost:8080/geoserver/Laboration8/wms?", {
+            layers: 'vagkontur',
+            format: 'image/png',
+            transparent: true,
+            attribution: 'Vägkontur',
+            maxZoom: 22
+        }).addTo(map);
+
+        var byggnad = L.tileLayer.wms("http://localhost:8080/geoserver/Laboration8/wms?", {
+            layers: 'Laboration8:Byggnader_kyrkbyn',
+            format: 'image/png',
+            transparent: true,
+            attribution: 'Byggnader_kyrkbyn',
+            maxZoom: 22
+        }).addTo(map);
+        var fastighet = L.tileLayer.wms("http://localhost:8080/geoserver/Laboration8/wms?", {
+            layers: 'Fastighetsgranser',
+            format: 'image/png',
+            transparent: true,
+            attribution: 'Fastighetsgranser',
+            maxZoom: 22
+        }).addTo(map);
+        var buss = L.tileLayer.wms("http://localhost:8080/geoserver/Laboration8/wms?", {
+            layers: 'Buss',
+            format: 'image/png',
+            transparent: true,
+            attribution: 'Buss',
+            maxZoom: 22
+        }).addTo(map);
+
+        var baseLayers = {
+            "OSM": osmOSM,
+            "Satellit": satOSM,
+            "Carrto Voyager": carOSM
+        };
+
+        var overlayLayers = {
+            "Vägar": vag,
+            "Byggnader": byggnad,
+            "Fastighetsgränser": fastighet,
+            "Busshållplatser": buss
+
+        };
+
+        L.control.layers(baseLayers, overlayLayers).addTo(map);
+
+        map.on('click', function (e) {
+            var parameters = {
+                service: 'WMS',
+                version: '1.1.1',
+                request: 'GetFeatureInfo',
+                query_layers: 'Laboration8:Byggnader_kyrkbyn',
+                layers: 'Laboration8:Byggnader_kyrkbyn',
+                info_format: 'application/json',
+                srs: 'EPSG:4326',
+                width: map.getSize().x,
+                height: map.getSize().y,
+                x: Math.round(map.latLngToContainerPoint(e.latlng).x),
+                y: Math.round(map.latLngToContainerPoint(e.latlng).y),
+                bbox: map.getBounds().getWest() + ',' + map.getBounds().getSouth() + ',' + map.getBounds().getEast() + ',' + map.getBounds().getNorth()
+            };
+
+            fetch('/proxy?url=' + encodeURIComponent('http://localhost:8080/geoserver/Laboration8/wms' + L.Util.getParamString(parameters)))
+                .then(response => response.json())
+                .then(data => {
+                    if (data.features.length > 0) {
+                        var feature = data.features[0].properties;
+
+                        var info = '<table>';
+                        info += '<tr><td><b>Byggnadstyp:</b></td><td>' + feature.DEP.replace('ID', '') + '</td></tr>';
+                        info += '<tr><td><b>Husyta:</b></td><td>' + feature.GHUSYTA_ + '</td></tr>';
+                        if (feature.BID != '') {
+                            info += '<tr><td><b>BID:</b></td><td>' + feature.BID + '</td></tr>';
+                        }
+
+
+                        if (feature.BID) {
+                            var url = 'inv/' + feature.BID.toLowerCase() + '.htm';
+                            fetch(url).then(response => {
+                                if (response.ok) {
+                                    L.popup({ maxWidth: 1100, maxHeight: 600 }).setLatLng(e.latlng).setContent('<iframe src="' + url + '" width="1000" height="450" style="border:none;"></iframe>'+ info).openOn(map);
+                                    console.log("Öppnar htm");
+                                } else {
+                                    var urlHtml = 'inv/' + feature.BID.toLowerCase().replace('b', '') + '.html';
+                                    fetch(urlHtml).then(response2 => {
+                                        if (response2.ok) {
+                                            L.popup({ maxWidth: 1100, maxHeight: 600 }).setLatLng(e.latlng).setContent('<iframe src="' + urlHtml + '" width="1000" height="450" style="border:none;"></iframe>' + info).openOn(map);
+                                            console.log("Öppnar html");
+                                        } else {
+                                            L.popup().setLatLng(e.latlng).setContent('<p>Ingen specifik information hittades för byggnaden</p>' + info).openOn(map);
+                                            console.log("Finns ingen");
+                                        }
+                                    });
+                                }
+                            });
+                        }
+                        else {
+                            L.popup().setLatLng(e.latlng).setContent(info).openOn(map);
+                        }
+                    }
+            });
+        });
+    </script>
+</body>
+</html>
